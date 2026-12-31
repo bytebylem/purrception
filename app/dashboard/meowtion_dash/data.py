@@ -355,11 +355,15 @@ def health_signals(df, recent_days=3, baseline_days=14, limit=4):
 
 
 # ---------------------------------------------------------------------------
-# Purrception Release-Readiness Index (RRI) — Proof-of-Concept Framework.
-# Validated on domestic cat proxies; weights/thresholds are designed to be
-# recalibrated with wildlife veterinarians before wild leopard cat deployment.
+# Purrception Behavioral Diversity Index (BDI) — Scientific Welfare Framework.
+# Grounded in Shepherdson et al. (1993), Miller et al. (2020) (Shannon's H'
+# normalized via Pielou's evenness across k = 5 active species-typical
+# behaviors, excluding Resting so natural 14-16 hr feline sleep does not
+# distort diversity), and Mellor et al. (2020) (Five Domains Model).
 # ---------------------------------------------------------------------------
 _REST_ACTIVITIES = {"Resting", "Rest", "Sleeping", "Sleep"}
+_ACTIVE_BDI_CLASSES = ("Eating", "Drinking", "Moving", "Grooming", "Playing")
+_LN_K = math.log(len(_ACTIVE_BDI_CLASSES))   # ln(5) ~= 1.6094379
 _DAWN_HOURS = {5, 6, 7}       # 05:00 - 07:59
 _DUSK_HOURS = {17, 18, 19}    # 17:00 - 19:59
 
@@ -389,28 +393,40 @@ def hourly_activity(df):
     return pd.DataFrame(rows, columns=["hour", "label", "minutes", "window"])
 
 
-def release_readiness_index(df, recent_days=3, baseline_days=14):
-    """Compute the Purrception Release-Readiness Index (RRI, 0-100) from logged behavior events.
+def behavioral_diversity_index(df, recent_days=3, baseline_days=14):
+    """Compute the Purrception Behavioral Diversity Index (BDI, 0-100%) from logged behavior events.
 
-    Three interpretable sub-scores:
-      1. crepuscular_score (35%): share of active time occurring in dawn (05-08) & dusk (17-20)
-         windows, scaled so >=50% crepuscular activity achieves 100.
-      2. diversity_score (30%): normalised Shannon diversity index across observed behaviors,
-         rewarding a balanced natural repertoire over monotonous resting or pacing.
-      3. stability_score (35%): rolling z-score stability of watched habits against the cat's own
-         baseline (None until enough baseline days exist; weights re-normalise automatically).
+    Methodology (Miller et al., 2020; Shepherdson et al., 1993; Mellor et al., 2020):
+      1. Active-time proportions p_i = t_i / T_active across k = 5 active species-typical
+         behaviors (Eating, Drinking, Moving, Grooming, Playing). Resting is excluded from H'
+         and reported separately as resting_pct so natural 14-16 hr feline sleep does not
+         distort the diversity score.
+      2. Shannon-Wiener Diversity Index: H' = -sum(p_i * ln(p_i)) for all p_i > 0.
+      3. Normalized BDI (Pielou's evenness, 0-100%): BDI = (H' / ln(5)) * 100.
+      4. Supporting welfare context: Five Domains mapping (Nutrition, Health, Behavioral
+         Interactions), Crepuscular Alignment (05:00-08:00 & 17:00-20:00), and Routine
+         Stability (rolling z-score vs. the cat's own historical baseline).
 
     Returns a dict:
-        {score, tier, crepuscular_score, crepuscular_pct, diversity_score,
+        {score, shannon_h, max_h, tier, resting_pct, active_minutes, resting_minutes,
+         active_proportions, active_classes_seen, domains,
+         crepuscular_score, crepuscular_pct, diversity_score,
          stability_score, flags, n_days, proxy_note}
     """
     proxy_note = (
-        "Proof-of-concept scoring framework validated on domestic cat proxies; "
-        "thresholds should be recalibrated with wildlife veterinarians prior to wild release."
+        "Grounded in Shepherdson et al. (1993), Miller et al. (2020), and Mellor et al. (2020) "
+        "Five Domains Model. Observational welfare indicator validated on domestic cats; "
+        "not a veterinary or medical diagnosis."
     )
+    empty_props = {cls: 0.0 for cls in _ACTIVE_BDI_CLASSES}
+    empty_domains = {"nutrition_min": 0.0, "health_min": 0.0, "interactions_min": 0.0}
     if df.empty:
         return {
-            "score": 0.0, "tier": "Insufficient Data",
+            "score": 0.0, "shannon_h": 0.0, "max_h": round(_LN_K, 3),
+            "tier": "Insufficient Data",
+            "resting_pct": 0.0, "active_minutes": 0.0, "resting_minutes": 0.0,
+            "active_proportions": empty_props, "active_classes_seen": 0,
+            "domains": empty_domains,
             "crepuscular_score": 0.0, "crepuscular_pct": 0.0,
             "diversity_score": 0.0, "stability_score": None,
             "flags": ["No logged behavior events yet."],
@@ -420,28 +436,63 @@ def release_readiness_index(df, recent_days=3, baseline_days=14):
     n_days = int(df["event_date"].nunique())
     flags = []
 
-    # 1. Crepuscular alignment (dawn + dusk share of active minutes)
+    # Aggregate duration per canonical activity
+    by_act_dur = df.groupby("activity")["event_duration"].sum().to_dict()
+    by_act_cnt = df.groupby("activity")["event_duration"].count().to_dict()
+
+    resting_min = sum(float(v) for k, v in by_act_dur.items() if k in _REST_ACTIVITIES and v > 0)
+    total_all_min = sum(float(v) for v in by_act_dur.values() if v > 0)
+    resting_pct = round((resting_min / total_all_min) * 100.0, 1) if total_all_min > 0 else 0.0
+
+    # 1. Step 1-3: Behavioral Diversity Index across k = 5 active species-typical behaviors
+    active_t = {cls: max(0.0, float(by_act_dur.get(cls, 0.0))) for cls in _ACTIVE_BDI_CLASSES}
+    t_active = sum(active_t.values())
+    if t_active <= 0:
+        # Fallback to episode counts if all active events had 0-minute durations
+        active_t = {cls: float(by_act_cnt.get(cls, 0)) for cls in _ACTIVE_BDI_CLASSES}
+        t_active = sum(active_t.values())
+
+    active_proportions = {}
+    shannon_h = 0.0
+    active_classes_seen = 0
+    if t_active > 0:
+        for cls in _ACTIVE_BDI_CLASSES:
+            p_i = active_t[cls] / t_active
+            active_proportions[cls] = round(p_i, 4)
+            if p_i > 0:
+                active_classes_seen += 1
+                shannon_h -= p_i * math.log(p_i)
+        bdi_score = round(min(100.0, max(0.0, (shannon_h / _LN_K) * 100.0)), 1)
+    else:
+        active_proportions = empty_props
+        bdi_score = 0.0
+
+    if active_classes_seen < 2:
+        flags.append("Narrow active behavioral repertoire (fewer than 2 active behaviors logged).")
+
+    # Five Domains Model (Mellor et al., 2020) duration totals (minutes)
+    domains = {
+        "nutrition_min": round(
+            max(0.0, float(by_act_dur.get("Eating", 0.0))) + max(0.0, float(by_act_dur.get("Drinking", 0.0))), 1
+        ),
+        "health_min": round(
+            max(0.0, float(by_act_dur.get("Grooming", 0.0))) + resting_min, 1
+        ),
+        "interactions_min": round(
+            max(0.0, float(by_act_dur.get("Moving", 0.0))) + max(0.0, float(by_act_dur.get("Playing", 0.0))), 1
+        ),
+    }
+
+    # Supporting context 1: Crepuscular alignment (dawn + dusk share of active minutes)
     hdf = hourly_activity(df)
-    total_active = float(hdf["minutes"].sum())
+    total_active_min = float(hdf["minutes"].sum())
     crep_active = float(hdf[hdf["window"] != "Off-peak"]["minutes"].sum())
-    crep_ratio = (crep_active / total_active) if total_active > 0 else 0.0
+    crep_ratio = (crep_active / total_active_min) if total_active_min > 0 else 0.0
     crepuscular_score = round(min(100.0, (crep_ratio / 0.50) * 100.0), 1)
-    if total_active > 0 and crep_ratio < 0.25:
+    if total_active_min > 0 and crep_ratio < 0.25:
         flags.append(f"Low crepuscular alignment ({crep_ratio * 100:.0f}% of active time at dawn/dusk).")
 
-    # 2. Behavioral diversity (normalised Shannon entropy over observed activities)
-    by_act = df.groupby("activity")["event_duration"].sum()
-    by_act = by_act[by_act > 0]
-    total_dur = float(by_act.sum())
-    if len(by_act) >= 2 and total_dur > 0:
-        probs = [float(v) / total_dur for v in by_act.values]
-        entropy = -sum(p * math.log(p) for p in probs if p > 0)
-        diversity_score = round(min(100.0, (entropy / math.log(len(by_act))) * 100.0), 1)
-    else:
-        diversity_score = 0.0
-        flags.append("Narrow behavioral repertoire (fewer than 2 distinct behaviors logged).")
-
-    # 3. Routine stability (rolling z-score across watched habits vs. baseline)
+    # Supporting context 2: Routine stability (rolling z-score across watched habits vs. baseline)
     daily = df.groupby(["event_date", "activity"])["event_duration"].sum().reset_index()
     all_days = sorted(df["event_date"].unique())
     if len(all_days) > recent_days + 1:
@@ -463,7 +514,6 @@ def release_readiness_index(df, recent_days=3, baseline_days=14):
         sd = max(math.sqrt(var), 0.15 * mu, 1.0)
         r_mean = sum(recent) / len(recent)
         z = abs(r_mean - mu) / sd
-        # z <= 1.0 -> 100 (normal variation); z >= 3.0 -> 0 (strong anomaly)
         h_score = max(0.0, min(100.0, 100.0 * (1.0 - max(0.0, z - 1.0) / 2.0)))
         habit_scores.append(h_score)
         if z >= 2.0:
@@ -472,25 +522,29 @@ def release_readiness_index(df, recent_days=3, baseline_days=14):
 
     stability_score = round(sum(habit_scores) / len(habit_scores), 1) if habit_scores else None
 
-    # Weighted composite score
-    if stability_score is not None:
-        score = round(0.35 * crepuscular_score + 0.30 * diversity_score + 0.35 * stability_score, 1)
-    else:
-        score = round((0.35 * crepuscular_score + 0.30 * diversity_score) / 0.65, 1)
-
-    if score >= 75.0:
-        tier = "High Proxy Readiness"
-    elif score >= 50.0:
+    if t_active <= 0:
+        tier = "Insufficient Data"
+    elif bdi_score >= 75.0:
+        tier = "High Behavioral Diversity"
+    elif bdi_score >= 50.0:
         tier = "Moderate — Continue Monitoring"
     else:
-        tier = "Low — Behavioral Review Recommended"
+        tier = "Low — Welfare Review Recommended"
 
     return {
-        "score": score,
+        "score": bdi_score,
+        "shannon_h": round(shannon_h, 3),
+        "max_h": round(_LN_K, 3),
         "tier": tier,
+        "resting_pct": resting_pct,
+        "active_minutes": round(total_active_min, 1),
+        "resting_minutes": round(resting_min, 1),
+        "active_proportions": active_proportions,
+        "active_classes_seen": active_classes_seen,
+        "domains": domains,
         "crepuscular_score": crepuscular_score,
         "crepuscular_pct": round(crep_ratio * 100.0, 1),
-        "diversity_score": diversity_score,
+        "diversity_score": bdi_score,
         "stability_score": stability_score,
         "flags": flags,
         "n_days": n_days,
@@ -498,17 +552,22 @@ def release_readiness_index(df, recent_days=3, baseline_days=14):
     }
 
 
-def rri_report_csv(df, rri, signals=None):
-    """Build a clean CSV assessment report for veterinary / wildlife rehabilitation review."""
+def bdi_report_csv(df, bdi, signals=None):
+    """Build a clean CSV welfare assessment report for pet, shelter, or wildlife rehab review."""
     buf = io.StringIO()
     buf.write("Section,Metric,Value,Notes\n")
-    buf.write(f"Release-Readiness Index,Composite Score,{rri['score']}/100,{rri['tier']}\n")
-    buf.write(f"Release-Readiness Index,Crepuscular Alignment,{rri['crepuscular_score']}/100,{rri['crepuscular_pct']}% of active time at dawn/dusk\n")
-    buf.write(f"Release-Readiness Index,Behavioral Diversity,{rri['diversity_score']}/100,Normalised Shannon entropy\n")
-    stab = f"{rri['stability_score']}/100" if rri["stability_score"] is not None else "Building baseline"
-    buf.write(f"Release-Readiness Index,Routine Stability,{stab},Rolling z-score vs baseline\n")
-    buf.write(f"Release-Readiness Index,Days Monitored,{rri['n_days']},{rri['proxy_note']}\n")
-    for flag in rri.get("flags") or []:
+    buf.write(f"Behavioral Diversity Index,Normalized BDI Score,{bdi['score']}%,{bdi['tier']} (Pielou evenness H'/ln(5))\n")
+    buf.write(f"Behavioral Diversity Index,Shannon Diversity (H'),{bdi['shannon_h']:.3f} / {bdi['max_h']:.3f},Computed across k=5 active behaviors (Miller et al. 2020)\n")
+    buf.write(f"Behavioral Diversity Index,Resting Share (Separate),{bdi['resting_pct']}%,{bdi['resting_minutes']:.1f} min (excluded from H' to avoid sleep distortion)\n")
+    dom = bdi.get("domains") or {}
+    buf.write(f"Five Domains (Mellor et al. 2020),Domain 1: Nutrition,{dom.get('nutrition_min', 0.0):.1f} min,Eating + Drinking\n")
+    buf.write(f"Five Domains (Mellor et al. 2020),Domain 3: Health,{dom.get('health_min', 0.0):.1f} min,Grooming + Resting\n")
+    buf.write(f"Five Domains (Mellor et al. 2020),Domain 4: Behavioral Interactions,{dom.get('interactions_min', 0.0):.1f} min,Moving + Playing\n")
+    buf.write(f"Supporting Context,Crepuscular Alignment,{bdi['crepuscular_score']}/100,{bdi['crepuscular_pct']}% of active time at dawn/dusk\n")
+    stab = f"{bdi['stability_score']}/100" if bdi["stability_score"] is not None else "Building baseline"
+    buf.write(f"Supporting Context,Routine Stability,{stab},Rolling z-score vs baseline\n")
+    buf.write(f"Supporting Context,Days Monitored,{bdi['n_days']},{bdi['proxy_note']}\n")
+    for flag in bdi.get("flags") or []:
         safe = str(flag).replace('"', "'")
         buf.write(f"Alert,Flag,\"{safe}\",\n")
     for s in signals or []:
@@ -520,3 +579,8 @@ def rri_report_csv(df, rri, signals=None):
         for act, mins in totals.items():
             buf.write(f"Total Duration,{act},{mins:.1f} min,Across all logged days\n")
     return buf.getvalue()
+
+
+# Backwards-compatible aliases
+release_readiness_index = behavioral_diversity_index
+rri_report_csv = bdi_report_csv

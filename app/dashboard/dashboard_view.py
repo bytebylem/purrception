@@ -27,37 +27,49 @@ def _section_header(code, title, desc=None):
     )
 
 
-def _rri_interpretation(rri):
-    score = rri["score"]
-    if rri["n_days"] == 0:
-        return "No episodes have been logged yet. Once behavioral data arrives, Purrception will compute a composite proxy score."
+def _bdi_interpretation(bdi):
+    score = bdi["score"]
+    h_val = bdi.get("shannon_h", 0.0)
+    max_h = bdi.get("max_h", 1.609)
+    rest_pct = bdi.get("resting_pct", 0.0)
+    if bdi["n_days"] == 0:
+        return "No episodes have been logged yet. Once active behavioral data arrives, Purrception will compute the Shannon–Wiener Behavioral Diversity Index (BDI)."
     if score >= 75.0:
         meaning = (
-            f"A score of <strong>{score:.1f} / 100</strong> indicates strong alignment with natural "
-            "crepuscular (dawn/dusk) activity rhythms, a balanced behavioral repertoire, and steady daily routines."
+            f"A BDI of <strong>{score:.1f}%</strong> (<em>H'</em> = <strong>{h_val:.3f}</strong> / {max_h:.3f}) "
+            "indicates high behavioral diversity across species-typical active behaviors, inversely associated with "
+            "stereotypic stress and elevated stress hormones (Miller et al., 2020; Shepherdson et al., 1993)."
         )
     elif score >= 50.0:
         meaning = (
-            f"A score of <strong>{score:.1f} / 100</strong> reflects moderate alignment — natural patterns are "
-            "present while baseline stability or dawn/dusk concentration is still developing."
+            f"A BDI of <strong>{score:.1f}%</strong> (<em>H'</em> = <strong>{h_val:.3f}</strong> / {max_h:.3f}) "
+            "reflects moderate behavioral diversity — multiple active behaviors are present, though one or two "
+            "behaviors currently dominate active time."
         )
     else:
         meaning = (
-            f"A score of <strong>{score:.1f} / 100</strong> indicates low crepuscular alignment, a narrow "
-            "logged repertoire, or a notable shift from the subject's recent routine."
+            f"A BDI of <strong>{score:.1f}%</strong> (<em>H'</em> = <strong>{h_val:.3f}</strong> / {max_h:.3f}) "
+            "indicates narrow active behavioral diversity. Review alongside Resting share "
+            f"(<strong>{rest_pct:.1f}%</strong>, tracked separately) and daily feeding/environmental context."
         )
     return (
         f"{meaning}<br><br>"
-        "<strong>Formula &amp; Weights:</strong> 35% Crepuscular Alignment "
-        "(active minutes during 05:00–08:00 and 17:00–20:00), 30% Behavioral Diversity "
-        "(normalized Shannon entropy), and 35% Routine Stability (rolling z-score against the subject's own baseline).<br>"
-        "<strong>Limitations:</strong> Observational behavioral summary validated on domestic-cat proxies — "
-        "<em>not a veterinary or medical diagnosis</em>. Thresholds require wildlife-veterinary recalibration "
-        "before deployment on wild leopard cats."
+        "<strong>Scientific Basis &amp; Formula:</strong><br>"
+        "1. <em>Active Proportions (k = 5):</em> p<sub>i</sub> = t<sub>i</sub> / T<sub>active</sub> across "
+        "<strong>Eating, Drinking, Moving, Grooming, and Playing</strong> (Resting is excluded and displayed "
+        "separately so natural 14–16 hr feline sleep does not distort diversity).<br>"
+        "2. <em>Shannon–Wiener Diversity Index:</em> H' = &minus;&Sigma; p<sub>i</sub> ln(p<sub>i</sub>) "
+        "(0 to ln(5) &approx; 1.609; Miller et al., 2020).<br>"
+        "3. <em>Normalized BDI (Pielou's Evenness):</em> BDI (%) = (H' / ln(5)) &times; 100.<br>"
+        "4. <em>Five Domains Mapping (Mellor et al., 2020):</em> Eating &amp; Drinking &rarr; Domain 1 (Nutrition); "
+        "Grooming &amp; Resting &rarr; Domain 3 (Health); Moving &amp; Playing &rarr; Domain 4 (Behavioral Interactions).<br><br>"
+        "<strong>References:</strong> Shepherdson et al. (1993); Miller et al. (2020); Mellor et al. (2020). "
+        "<strong>Non-Diagnostic Notice:</strong> Observational welfare indicator for pet, shelter, and wildlife "
+        "rehabilitation monitoring — <em>not a veterinary or medical diagnosis</em>."
     )
 
 
-def _research_report_html(df, rri, signals, weather_line=""):
+def _research_report_html(df, bdi, signals, weather_line=""):
     """Generate a clean, self-contained printable HTML (Save-as-PDF) research report."""
     cat_name = html.escape(str(df["cat"].iloc[0])) if not df.empty else "Subject"
     gen_date = datetime.datetime.now(_PHT).strftime("%B %d, %Y %I:%M %p PHT")
@@ -73,12 +85,13 @@ def _research_report_html(df, rri, signals, weather_line=""):
     for s in (signals or []):
         chg = f"{s['change_pct']:+.0f}%" if s["change_pct"] is not None else "Building baseline"
         sig_rows += f"<tr><td>{html.escape(s['activity'])}</td><td>{s['recent']:.1f} min/day</td><td>{html.escape(chg)}</td></tr>"
-    stab = f"{rri['stability_score']:.1f} / 100" if rri["stability_score"] is not None else "Building"
+    stab = f"{bdi['stability_score']:.1f} / 100" if bdi["stability_score"] is not None else "Building"
+    dom = bdi.get("domains") or {}
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Purrception Research Report — {cat_name}</title>
+<html lang="en"><head><meta charset="utf-8"><title>Purrception Welfare Report — {cat_name}</title>
 <style>
 body{{font-family:system-ui,-apple-system,sans-serif;color:#19334D;background:#FFFFFF;max-width:860px;margin:2rem auto;padding:0 1.5rem;line-height:1.5;}}
-h1{{margin:0;font-size:1.6rem;letter-spacing:.04em;}} h2{{margin-top:1.6rem;font-size:1.05rem;border-bottom:2px solid #E9B947;padding-bottom:.25rem;}}
+h1{{margin:0;font-size:1.55rem;letter-spacing:.03em;}} h2{{margin-top:1.6rem;font-size:1.05rem;border-bottom:2px solid #E9B947;padding-bottom:.25rem;}}
 .meta{{color:#667586;font-size:.86rem;margin-top:.2rem;}}
 .grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:.75rem;margin:1rem 0;}}
 .box{{border:1px solid #DCDDD5;border-radius:10px;padding:.75rem;}} .k{{font-size:.7rem;text-transform:uppercase;color:#667586;font-weight:700;}} .v{{font-size:1.25rem;font-weight:800;margin-top:.2rem;}}
@@ -86,44 +99,48 @@ table{{width:100%;border-collapse:collapse;margin-top:.5rem;}} th,td{{border-bot
 .note{{background:#F5F2E9;border-left:4px solid #E9B947;padding:.75rem 1rem;font-size:.84rem;margin-top:1rem;}}
 @media print{{body{{margin:0;}}}}
 </style></head><body>
-<h1>PURRCEPTION — Leopard Cat (<em>Prionailurus javanensis</em>) Release-Readiness Report</h1>
-<div class="meta">Proxy Subject: <strong>{cat_name}</strong> (Domestic <em>Felis catus</em> proxy) · ESP32 Edge-AI IMU &amp; Sound Bio-Logging · Generated: {gen_date} · Data span: {n_days} day(s)</div>
+<h1>PURRCEPTION — Feline Behavioral Diversity Index (BDI) Report</h1>
+<div class="meta">Subject: <strong>{cat_name}</strong> (Domestic <em>Felis catus</em> proxy) · Dual-MCU TinyML IMU &amp; Acoustic Bio-Logging · Generated: {gen_date} · Data span: {n_days} day(s)</div>
 <div class="grid">
-  <div class="box"><div class="k">Release-Readiness</div><div class="v">{rri['score']:.1f} / 100</div></div>
-  <div class="box"><div class="k">Recorded Episodes</div><div class="v">{len(df)}</div></div>
-  <div class="box"><div class="k">Total Duration</div><div class="v">{total_min:.1f} min</div></div>
+  <div class="box"><div class="k">Normalized BDI</div><div class="v">{bdi['score']:.1f}%</div></div>
+  <div class="box"><div class="k">Shannon H' (k=5)</div><div class="v">{bdi['shannon_h']:.3f} / {bdi['max_h']:.3f}</div></div>
+  <div class="box"><div class="k">Resting Share</div><div class="v">{bdi['resting_pct']:.1f}%</div></div>
   <div class="box"><div class="k">Active Duration</div><div class="v">{active_min:.1f} min</div></div>
 </div>
-<h2>Release-Readiness Components ({html.escape(rri['tier'])})</h2>
-<table><tr><th>Indicator</th><th>Weight</th><th>Score</th></tr>
-<tr><td>Crepuscular Alignment (05:00–08:00 &amp; 17:00–20:00)</td><td>35%</td><td>{rri['crepuscular_score']:.1f} / 100 ({rri['crepuscular_pct']:.0f}% active)</td></tr>
-<tr><td>Behavioral Diversity (Normalized Shannon Entropy)</td><td>30%</td><td>{rri['diversity_score']:.1f} / 100</td></tr>
-<tr><td>Routine Stability (Rolling Z-Score)</td><td>35%</td><td>{html.escape(stab)}</td></tr></table>
-<h2>Behavioral Distribution</h2>
+<h2>Behavioral Diversity &amp; Five Domains Assessment ({html.escape(bdi['tier'])})</h2>
+<table><tr><th>Indicator / Domain</th><th>Framework</th><th>Value</th></tr>
+<tr><td>Behavioral Diversity Index — BDI = (H' / ln 5) &times; 100</td><td>Miller et al. (2020); Shepherdson et al. (1993)</td><td>{bdi['score']:.1f}% (H' = {bdi['shannon_h']:.3f})</td></tr>
+<tr><td>Resting Share (Excluded from H')</td><td>Miller et al. (2020)</td><td>{bdi['resting_pct']:.1f}% ({bdi['resting_minutes']:.1f} min)</td></tr>
+<tr><td>Domain 1: Nutrition (Eating + Drinking)</td><td>Mellor et al. (2020) Five Domains</td><td>{dom.get('nutrition_min', 0.0):.1f} min</td></tr>
+<tr><td>Domain 3: Health (Grooming + Resting)</td><td>Mellor et al. (2020) Five Domains</td><td>{dom.get('health_min', 0.0):.1f} min</td></tr>
+<tr><td>Domain 4: Behavioral Interactions (Moving + Playing)</td><td>Mellor et al. (2020) Five Domains</td><td>{dom.get('interactions_min', 0.0):.1f} min</td></tr>
+<tr><td>Crepuscular Alignment (05:00–08:00 &amp; 17:00–20:00)</td><td>Supporting Circadian Context</td><td>{bdi['crepuscular_score']:.1f} / 100 ({bdi['crepuscular_pct']:.0f}% active)</td></tr>
+<tr><td>Routine Stability (Rolling Z-Score)</td><td>Supporting Longitudinal Context</td><td>{html.escape(stab)}</td></tr></table>
+<h2>Behavioral Distribution ({len(df)} Episodes · {total_min:.1f} min Total)</h2>
 <table><tr><th>Behavior</th><th>Episodes</th><th>Total Duration</th></tr>{beh_rows or '<tr><td colspan="3">No episodes recorded.</td></tr>'}</table>
 <h2>Habit Baselines &amp; Shifts</h2>
 <table><tr><th>Behavior</th><th>Recent 3-Day Avg</th><th>Shift vs Baseline</th></tr>{sig_rows or '<tr><td colspan="3">Insufficient multi-day baseline data.</td></tr>'}</table>
 {"<h2>Environmental Context</h2><p>" + html.escape(weather_line) + "</p>" if weather_line else ""}
-<div class="note"><strong>Non-Diagnostic Notice:</strong> Purrception Release-Readiness scores and habit observations are observational research proxies validated on domestic cats, not veterinary or medical diagnoses.</div>
+<div class="note"><strong>Non-Diagnostic Notice:</strong> Purrception Behavioral Diversity Index (BDI) scores and Five Domains summaries are observational welfare indicators grounded in Shepherdson et al. (1993), Miller et al. (2020), and Mellor et al. (2020), not veterinary or medical diagnoses.</div>
 </body></html>"""
 
 
 # ========================================================================= #
-# 1. OVERVIEW — Monitoring Command Center (2x2 Stats + RRI + Environment)
+# 1. OVERVIEW — Monitoring Command Center (2x2 Stats + BDI + Environment)
 # ========================================================================= #
 def render_overview(df, data=None):
     if df.empty:
         st.markdown(
             '<div class="pr-card">'
             '<div class="pr-kicker">Daily summary &amp; behavioral assessment</div>'
-            '<div class="pr-sec-desc" style="margin-top:.3rem;">Summaries, Release-Readiness scoring, and charts will populate once the collar logs its first completed episodes.</div>'
+            '<div class="pr-sec-desc" style="margin-top:.3rem;">Summaries, Behavioral Diversity Index (BDI) scoring, and charts will populate once the collar logs its first completed episodes.</div>'
             '</div>',
             unsafe_allow_html=True,
         )
         return
 
     signals = mw.health_signals(df)
-    rri = mw.release_readiness_index(df)
+    bdi = mw.behavioral_diversity_index(df)
     n_obs = sum(1 for s in signals if s["change_pct"] is not None and abs(s["change_pct"]) >= 30)
     active_min = float(df[~df["activity"].isin(_REST_SET)]["event_duration"].sum())
     n_behaviors = int(df["activity"].nunique())
@@ -151,30 +168,30 @@ def render_overview(df, data=None):
         unsafe_allow_html=True,
     )
 
-    # Compact Behavioral Assessment + Environmental Context row
-    c_rri, c_env = st.columns([1.45, 1], gap="medium")
-    score = rri["score"]
+    # Compact Behavioral Diversity + Environmental Context row
+    c_bdi, c_env = st.columns([1.45, 1], gap="medium")
+    score = bdi["score"]
     tier_cls = "pr-status-ok" if score >= 75 else ("pr-status-warn" if score >= 50 else "pr-status-off")
-    is_prov = (rri["n_days"] < 4) or (rri["stability_score"] is None)
-    data_tag = f"{rri['n_days']} day{'s' if rri['n_days'] != 1 else ''} · {'Provisional' if is_prov else 'Supported'}"
+    is_prov = (bdi["n_days"] < 4) or (bdi["stability_score"] is None)
+    data_tag = f"{bdi['n_days']} day{'s' if bdi['n_days'] != 1 else ''} · {'Provisional' if is_prov else 'Supported'}"
 
-    with c_rri:
-        stab_txt = f"{rri['stability_score']:.0f}/100" if rri["stability_score"] is not None else "Building"
+    with c_bdi:
+        stab_txt = f"{bdi['stability_score']:.0f}/100" if bdi["stability_score"] is not None else "Building"
         st.markdown(
             '<div class="pr-card" style="height:100%;">'
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;">'
-            '<div class="pr-kicker">Leopard Cat Release-Readiness Index</div>'
-            f'<span class="pr-status {tier_cls}">{html.escape(rri["tier"])}</span>'
+            '<div class="pr-kicker">Behavioral Diversity Index (BDI)</div>'
+            f'<span class="pr-status {tier_cls}">{html.escape(bdi["tier"])}</span>'
             '</div>'
-            '<div class="pr-sec-desc" style="margin:.15rem 0 .35rem;"><em>Prionailurus javanensis</em> survival-readiness proxy score (validated on domestic feline proxy).</div>'
-            '<div style="display:flex;align-items:baseline;gap:.65rem;margin:.2rem 0 .5rem;">'
-            f'<span style="font-size:2.1rem;font-weight:800;color:var(--pr-ink-hi);line-height:1;">{score:.1f}</span>'
-            '<span style="font-size:.88rem;color:var(--pr-muted);font-weight:600;">/ 100</span>'
+            '<div class="pr-sec-desc" style="margin:.15rem 0 .35rem;">Normalized Shannon diversity (<em>H\'</em> / ln 5) across 5 active behaviors; Resting tracked separately.</div>'
+            '<div style="display:flex;align-items:baseline;gap:.65rem;margin:.2rem 0 .5rem;flex-wrap:wrap;">'
+            f'<span style="font-size:2.1rem;font-weight:800;color:var(--pr-ink-hi);line-height:1;">{score:.1f}%</span>'
+            f'<span style="font-size:.88rem;color:var(--pr-muted);font-weight:600;">H\' = {bdi["shannon_h"]:.2f} / {bdi["max_h"]:.2f}</span>'
             f'<span class="pr-status pr-status-mut">{html.escape(data_tag)}</span>'
             '</div>'
             '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;padding-top:.65rem;border-top:1px solid var(--pr-line);font-size:.78rem;">'
-            f'<div><div class="pr-ep-k">Crepuscular</div><div class="pr-ep-v">{rri["crepuscular_score"]:.0f}/100</div></div>'
-            f'<div><div class="pr-ep-k">Diversity</div><div class="pr-ep-v">{rri["diversity_score"]:.0f}/100</div></div>'
+            f'<div><div class="pr-ep-k">Resting (Sep.)</div><div class="pr-ep-v">{bdi["resting_pct"]:.0f}%</div></div>'
+            f'<div><div class="pr-ep-k">Crepuscular</div><div class="pr-ep-v">{bdi["crepuscular_score"]:.0f}/100</div></div>'
             f'<div><div class="pr-ep-k">Stability</div><div class="pr-ep-v">{html.escape(stab_txt)}</div></div>'
             '</div>'
             '</div>',
@@ -388,82 +405,84 @@ def render_activity(df, data=None):
 
 
 # ========================================================================= #
-# 3. SCIENTIFIC HEALTH WATCH — RRI Hierarchy + Baselines + Research Report
+# 3. BEHAVIORAL DIVERSITY INDEX (BDI) — Shannon H' + Five Domains + Report
 # ========================================================================= #
 def render_behavioral_assessment(df, data=None):
     _section_header(
-        "Leopard Cat Release-Readiness · Prionailurus javanensis",
-        "Wildlife Rehabilitation & Behavioral Readiness Assessment",
-        "Observer-free Edge-AI bio-logging framework evaluating crepuscular alignment, behavioral repertoire, and routine stability — validated on domestic feline proxies.",
+        "Behavioral Diversity Index (BDI) · Felid Welfare Framework",
+        "Behavioral Diversity & Five Domains Welfare Assessment",
+        "Peer-reviewed Shannon–Wiener Behavioral Diversity Index (Shepherdson et al., 1993; Miller et al., 2020) paired with Mellor et al.'s (2020) Five Domains Model for pet cats, shelters, and wildlife rehabilitation.",
     )
     if df.empty:
         st.markdown(
             '<div class="pr-card">'
             '<div class="pr-kicker">Awaiting behavioral records</div>'
-            '<div class="pr-sec-desc" style="margin-top:.3rem;">Not enough behavioral data logged yet to compute an assessment.</div>'
+            '<div class="pr-sec-desc" style="margin-top:.3rem;">Not enough behavioral data logged yet to compute the Behavioral Diversity Index.</div>'
             '</div>',
             unsafe_allow_html=True,
         )
         return
 
     signals = mw.health_signals(df)
-    rri = mw.release_readiness_index(df)
+    bdi = mw.behavioral_diversity_index(df)
     wdf = mw.weather_dataframe(data)
     weather_line = mw.weather_caption(mw.window_weather(wdf, df["event_date"].unique()))
 
-    # 1. Overall Assessment Score + Data-Span Transparency
-    score = rri["score"]
+    # 1. Normalized BDI Hero Card (0–100% Pielou Evenness + Raw Shannon H')
+    score = bdi["score"]
     tier_cls = "pr-status-ok" if score >= 75 else ("pr-status-warn" if score >= 50 else "pr-status-off")
     bar_cls = "pr-bar-fill" if score >= 50 else "pr-bar-fill pr-bar-fill-off"
-    is_provisional = (rri["n_days"] < 4) or (rri["stability_score"] is None)
+    is_provisional = (bdi["n_days"] < 4) or (bdi["stability_score"] is None)
     support_cls = "pr-status-warn" if is_provisional else "pr-status-ok"
     support_lbl = (
-        f"Provisional · Based on {rri['n_days']} day{'s' if rri['n_days'] != 1 else ''} of data"
+        f"Provisional · Based on {bdi['n_days']} day{'s' if bdi['n_days'] != 1 else ''} of data"
         if is_provisional
-        else f"Supported · Based on {rri['n_days']} days of data"
+        else f"Supported · Based on {bdi['n_days']} days of data"
     )
-    stab_val = f"{rri['stability_score']:.0f} / 100" if rri["stability_score"] is not None else "Building"
+    stab_val = f"{bdi['stability_score']:.0f} / 100" if bdi["stability_score"] is not None else "Building"
+    dom = bdi.get("domains") or {}
 
     st.markdown(
         '<div class="pr-rri-hero">'
-        '<div class="pr-kicker">Philippine Leopard Cat (Prionailurus javanensis) · Release-Readiness Index</div>'
+        '<div class="pr-kicker">Behavioral Diversity Index (BDI) · Pielou Normalized Shannon Entropy (k = 5 Active Classes)</div>'
         '<div class="pr-rri-top">'
         '<div>'
-        f'<span class="pr-rri-score">{score:.1f}</span><span class="pr-rri-denom">/ 100</span>'
+        f'<span class="pr-rri-score">{score:.1f}%</span>'
+        f'<span class="pr-rri-denom">H\' = {bdi["shannon_h"]:.3f} / {bdi["max_h"]:.3f}</span>'
         '</div>'
         '<div style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;">'
-        '<span class="pr-status pr-status-mut">Domestic Proxy Validation</span>'
+        f'<span class="pr-status pr-status-mut">{bdi["active_classes_seen"]} / 5 Active Classes</span>'
         f'<span class="pr-status {support_cls}">{html.escape(support_lbl)}</span>'
-        f'<span class="pr-status {tier_cls}">{html.escape(rri["tier"])}</span>'
+        f'<span class="pr-status {tier_cls}">{html.escape(bdi["tier"])}</span>'
         '</div>'
         '</div>'
         f'<div class="pr-bar-track"><div class="{bar_cls}" style="width:{min(100.0, max(0.0, score)):.1f}%;"></div></div>'
         '<div class="pr-rri-note">'
-        '<strong>Conservation &amp; Non-Diagnostic Notice:</strong> Evaluates wild-survival competencies '
-        '(crepuscular rhythm, repertoire balance, and absence of illness-masking shifts) using domestic cats '
-        'as ethical behavioral proxies. Observational research tool — not a veterinary diagnosis; thresholds '
-        'require wildlife-veterinary recalibration before wild leopard cat release.'
+        '<strong>Scientific Basis (Shepherdson et al., 1993; Miller et al., 2020; Mellor et al., 2020):</strong> '
+        'Computed across the 5 active species-typical behaviors (Eating, Drinking, Moving, Grooming, Playing) '
+        'with <strong>Resting displayed separately</strong> so natural 14–16 hr feline sleep does not distort diversity. '
+        'Observational welfare tool — <em>not a veterinary or medical diagnosis</em>.'
         '</div>'
         '</div>',
         unsafe_allow_html=True,
     )
 
-    # 2. Three Contributing Indicators (immediately below score)
-    st.markdown('<div class="pr-kicker" style="margin:.4rem 0 .45rem;">Assessment components</div>', unsafe_allow_html=True)
+    # 2. Core BDI Metrics + Separate Resting % & Supporting Context
+    st.markdown('<div class="pr-kicker" style="margin:.4rem 0 .45rem;">Diversity metrics &amp; supporting welfare context</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="pr-metric-grid">'
         '<div class="pr-metric">'
-        '<div class="pr-metric-lbl">Crepuscular alignment · 35%</div>'
-        f'<div class="pr-metric-val">{rri["crepuscular_score"]:.0f} <span style="font-size:.82rem;color:var(--pr-muted);">/ 100</span></div>'
-        f'<div class="pr-metric-sub">{rri["crepuscular_pct"]:.0f}% of active minutes fall in dawn (05–08) &amp; dusk (17–20) peaks.</div>'
+        '<div class="pr-metric-lbl">Resting Share (Separate)</div>'
+        f'<div class="pr-metric-val">{bdi["resting_pct"]:.1f}%</div>'
+        f'<div class="pr-metric-sub">{bdi["resting_minutes"]:.1f} min resting excluded from H\' so natural sleep never skews BDI.</div>'
         '</div>'
         '<div class="pr-metric">'
-        '<div class="pr-metric-lbl">Behavioral diversity · 30%</div>'
-        f'<div class="pr-metric-val">{rri["diversity_score"]:.0f} <span style="font-size:.82rem;color:var(--pr-muted);">/ 100</span></div>'
-        '<div class="pr-metric-sub">Normalized Shannon entropy across logged behaviors; measures repertoire balance.</div>'
+        '<div class="pr-metric-lbl">Crepuscular Alignment</div>'
+        f'<div class="pr-metric-val">{bdi["crepuscular_score"]:.0f} <span style="font-size:.82rem;color:var(--pr-muted);">/ 100</span></div>'
+        f'<div class="pr-metric-sub">{bdi["crepuscular_pct"]:.0f}% of active minutes fall in dawn (05–08) &amp; dusk (17–20) peaks.</div>'
         '</div>'
         '<div class="pr-metric">'
-        '<div class="pr-metric-lbl">Routine stability · 35%</div>'
+        '<div class="pr-metric-lbl">Routine Stability</div>'
         f'<div class="pr-metric-val">{html.escape(stab_val)}</div>'
         '<div class="pr-metric-sub">Rolling z-score stability against the subject\'s own historical baseline.</div>'
         '</div>'
@@ -471,11 +490,35 @@ def render_behavioral_assessment(df, data=None):
         unsafe_allow_html=True,
     )
 
-    # 3. Individual Explanations (collapsible)
-    with st.expander("Methodology, formula & limitations"):
-        st.markdown(_rri_interpretation(rri), unsafe_allow_html=True)
+    # 3. Five Domains Model Mapping (Mellor et al., 2020) + Active Proportions p_i
+    st.markdown('<div class="pr-kicker" style="margin:.75rem 0 .45rem;">Five Domains Welfare Mapping (Mellor et al., 2020)</div>', unsafe_allow_html=True)
+    props = bdi.get("active_proportions") or {}
+    st.markdown(
+        '<div class="pr-metric-grid">'
+        '<div class="pr-metric">'
+        '<div class="pr-metric-lbl">Domain 1 · Nutrition</div>'
+        f'<div class="pr-metric-val">{dom.get("nutrition_min", 0.0):.1f} <span style="font-size:.82rem;color:var(--pr-muted);">min</span></div>'
+        f'<div class="pr-metric-sub">Eating (p = {props.get("Eating", 0.0):.2f}) &amp; Drinking (p = {props.get("Drinking", 0.0):.2f})</div>'
+        '</div>'
+        '<div class="pr-metric">'
+        '<div class="pr-metric-lbl">Domain 3 · Health</div>'
+        f'<div class="pr-metric-val">{dom.get("health_min", 0.0):.1f} <span style="font-size:.82rem;color:var(--pr-muted);">min</span></div>'
+        f'<div class="pr-metric-sub">Grooming (p = {props.get("Grooming", 0.0):.2f}) &amp; Resting ({bdi["resting_minutes"]:.1f} min)</div>'
+        '</div>'
+        '<div class="pr-metric">'
+        '<div class="pr-metric-lbl">Domain 4 · Behavioral Interactions</div>'
+        f'<div class="pr-metric-val">{dom.get("interactions_min", 0.0):.1f} <span style="font-size:.82rem;color:var(--pr-muted);">min</span></div>'
+        f'<div class="pr-metric-sub">Moving (p = {props.get("Moving", 0.0):.2f}) &amp; Playing (p = {props.get("Playing", 0.0):.2f})</div>'
+        '</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
 
-    # 4. Historical Changes (Habit Baselines & Shifts)
+    # 4. Individual Explanations (collapsible)
+    with st.expander("Scientific basis, BDI formula & limitations"):
+        st.markdown(_bdi_interpretation(bdi), unsafe_allow_html=True)
+
+    # 5. Historical Changes (Habit Baselines & Shifts)
     _section_header("Historical Changes", "Individual Habit Baselines", "Compares the last 3 complete days against this cat's rolling 14-day baseline.")
     if signals:
         cards = []
@@ -498,15 +541,15 @@ def render_behavioral_assessment(df, data=None):
     else:
         st.caption("Collect additional multi-day sessions to populate rolling baseline comparisons.")
 
-    # 5. Recommendations for Observation
+    # 6. Recommendations for Observation
     _section_header("Observation Guidance", "Recommendations for Observation", "Actionable next steps derived from current flags and data coverage.")
-    recs = list(rri.get("flags", []))
+    recs = list(bdi.get("flags", []))
     for s in signals:
         if s["change_pct"] is not None and abs(s["change_pct"]) >= 30:
             direction = "increased" if s["change_pct"] > 0 else "decreased"
             recs.append(f"{s['activity']} {direction} by {abs(s['change_pct']):.0f}% compared to baseline — review alongside feeding/environmental changes.")
     if is_provisional:
-        recs.append(f"Continue collar monitoring for at least {max(1, 4 - rri['n_days'])} more full day(s) to stabilize the Routine Stability baseline.")
+        recs.append(f"Continue collar monitoring for at least {max(1, 4 - bdi['n_days'])} more full day(s) to stabilize the Routine Stability baseline.")
     if not recs:
         recs.append("No anomalous behavioral shifts detected. Continue routine monitoring to maintain baseline accuracy.")
     for rec in recs:
@@ -517,17 +560,17 @@ def render_behavioral_assessment(df, data=None):
     ex1, ex2 = st.columns(2, gap="medium")
     with ex1:
         st.download_button(
-            label="Export Assessment Data (CSV)",
-            data=mw.rri_report_csv(df, rri, signals=signals),
-            file_name=f"purrception_assessment_{cat_slug}.csv",
+            label="Export BDI Welfare Data (CSV)",
+            data=mw.bdi_report_csv(df, bdi, signals=signals),
+            file_name=f"purrception_bdi_{cat_slug}.csv",
             mime="text/csv",
             use_container_width=True,
         )
     with ex2:
         st.download_button(
-            label="Export Research Report (HTML / Print PDF)",
-            data=_research_report_html(df, rri, signals, weather_line=weather_line),
-            file_name=f"purrception_research_report_{cat_slug}.html",
+            label="Export Welfare Research Report (HTML / Print PDF)",
+            data=_research_report_html(df, bdi, signals, weather_line=weather_line),
+            file_name=f"purrception_bdi_report_{cat_slug}.html",
             mime="text/html",
             use_container_width=True,
         )
@@ -778,7 +821,7 @@ def render_history(df, data=None, only_cat=None):
             )
 
     cat_slug = str(filtered["cat"].iloc[0]).lower().replace(" ", "_")
-    rri = mw.release_readiness_index(filtered)
+    bdi = mw.behavioral_diversity_index(filtered)
     ex1, ex2 = st.columns(2, gap="medium")
     with ex1:
         st.download_button(
@@ -790,9 +833,9 @@ def render_history(df, data=None, only_cat=None):
         )
     with ex2:
         st.download_button(
-            label="Export Research Report (HTML / Print PDF)",
-            data=_research_report_html(filtered, rri, mw.health_signals(filtered)),
-            file_name=f"purrception_report_{cat_slug}_{start_date}_{end_date}.html",
+            label="Export Welfare Research Report (HTML / Print PDF)",
+            data=_research_report_html(filtered, bdi, mw.health_signals(filtered)),
+            file_name=f"purrception_bdi_report_{cat_slug}_{start_date}_{end_date}.html",
             mime="text/html",
             use_container_width=True,
         )

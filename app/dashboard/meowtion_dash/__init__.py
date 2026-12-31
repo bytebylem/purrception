@@ -34,7 +34,8 @@ from .data import (
     filter_by_activity, filter_by_weekday, filter_by_date_range, last_n_days,
     period_options, filter_to_window, over_time, daily_segments,
     trim_sparse_edge_days, health_signals,
-    hourly_activity, release_readiness_index, rri_report_csv,
+    hourly_activity, behavioral_diversity_index, bdi_report_csv,
+    release_readiness_index, rri_report_csv,
 )
 from .charts import bar, event_timeline, activity_colors, activity_totals, readable_text, crepuscular_profile
 from .weather import weather_dataframe, window_weather, weather_caption
@@ -49,7 +50,8 @@ __all__ = [
     "filter_by_activity", "filter_by_weekday", "filter_by_date_range", "last_n_days",
     "period_options", "filter_to_window", "over_time", "daily_segments",
     "trim_sparse_edge_days", "health_signals",
-    "hourly_activity", "release_readiness_index", "rri_report_csv",
+    "hourly_activity", "behavioral_diversity_index", "bdi_report_csv",
+    "release_readiness_index", "rri_report_csv",
     "bar", "event_timeline", "activity_colors", "activity_totals", "readable_text", "crepuscular_profile",
     "weather_dataframe", "window_weather", "weather_caption",
 ]

@@ -51,11 +51,11 @@ def _collect_smart_alerts(src_data, df_cur, is_online, status_lbl):
             if s["change_pct"] is not None and abs(s["change_pct"]) >= 30:
                 direction = "up" if s["change_pct"] > 0 else "down"
                 alerts.append(("warn", "Behavioral Shift", f"{s['activity']} is {direction} {abs(s['change_pct']):.0f}% vs rolling baseline."))
-        rri_snap = mw.release_readiness_index(df_cur)
-        for fl in rri_snap.get("flags", []):
-            alerts.append(("warn", "Readiness Flag", fl))
-        if rri_snap["n_days"] < 4:
-            alerts.append(("info", "Building Baseline", f"Only {rri_snap['n_days']} day(s) logged — collect 4+ days for stable baseline comparisons."))
+        bdi_snap = mw.behavioral_diversity_index(df_cur)
+        for fl in bdi_snap.get("flags", []):
+            alerts.append(("warn", "Welfare Flag", fl))
+        if bdi_snap["n_days"] < 4:
+            alerts.append(("info", "Building Baseline", f"Only {bdi_snap['n_days']} day(s) logged — collect 4+ days for stable baseline comparisons."))
     return alerts
 
 
@@ -85,7 +85,7 @@ _dot_cls = "pr-dot-live" if nav_online else "pr-dot-off"
 _sub_txt = (
     f"Prionailurus javanensis Proxy · Subject: {selected}"
     if selected
-    else "Philippine Leopard Cat (Prionailurus javanensis) Release-Readiness"
+    else "Dual-MCU TinyML Feline Behavioral Monitoring · BDI"
 )
 
 hdr_l, hdr_n, hdr_s, hdr_a = st.columns([3.5, 1.15, 0.95, 1.05], vertical_alignment="center")
@@ -177,7 +177,7 @@ elif active_tab == "Activity Analytics":
 
     _activity_body()
 
-elif active_tab == "Release-Readiness":
+elif active_tab == "Behavioral Diversity":
     @st.fragment(run_every=120)
     def _health_body():
         _, hdata = mw.fetch(uid, token)
@@ -251,7 +251,7 @@ elif active_tab == "Cat Profiles":
             with st.container(border=True):
                 st.markdown(
                     '<div class="pr-chart-title">Rename cat profile</div>'
-                    '<div class="pr-chart-desc">Update the display name shown across Overview, Release-Readiness, Analytics, and Research Reports.</div>',
+                    '<div class="pr-chart-desc">Update the display name shown across Overview, Behavioral Diversity, Analytics, and Research Reports.</div>',
                     unsafe_allow_html=True,
                 )
                 rc1, rc2, rc3 = st.columns([1.2, 1.8, 0.9], vertical_alignment="bottom")
@@ -359,8 +359,8 @@ elif active_tab == "NSQ 2027":
         '<div class="pr-nsq-hero">'
         '<div class="pr-nsq-eyebrow">National Science Quest 2027 · Baguio</div>'
         '<div class="pr-nsq-title">PURRCEPTION</div>'
-        '<div class="pr-nsq-sub">ESP32-Based Edge-AI IMU and Sound Bio-Logging for Leopard Cat '
-        '(<em>Prionailurus javanensis</em>) Release-Readiness</div>'
+        '<div class="pr-nsq-sub">A Dual-MCU TinyML IMU and Acoustic Bio-Logging Collar for '
+        'Real-Time Feline Behavioral Monitoring</div>'
         '<div class="pr-nsq-school">Columban College, Inc. · Robotics and Intelligent Machines Category</div>'
         '</div>'
         '<div class="pr-kicker" style="margin:.4rem 0 .25rem;">Research Proponents</div>'
@@ -411,7 +411,7 @@ elif active_tab == "Settings":
             "Your collar's activity data belongs to you. It is stored in your own private Firebase "
             "space and scoped strictly to your account. Raw audio is processed on-device and never "
             "stored or transmitted during production monitoring.\n\n"
-            "Behavioral assessments and Release-Readiness scores are observational research tools, "
+            "Behavioral assessments and Behavioral Diversity Index (BDI) scores are observational research tools, "
             "not veterinary or medical diagnoses."
         )
 

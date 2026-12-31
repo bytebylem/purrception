@@ -133,9 +133,9 @@ bool try_provision(const char *line)
     const cJSON *pass = cJSON_GetObjectItem(j, "pass");
     const cJSON *owner = cJSON_GetObjectItem(j, "owner");
     const cJSON *token = cJSON_GetObjectItem(j, "token");
+    const cJSON *name = cJSON_GetObjectItem(j, "name");
     bool ok = cJSON_IsString(ssid) && cJSON_IsString(pass) && cJSON_IsString(owner) && cJSON_IsString(token);
     if (ok) {
-        const cJSON *name = cJSON_GetObjectItem(j, "name");
         const cJSON *lat = cJSON_GetObjectItem(j, "lat");
         const cJSON *lon = cJSON_GetObjectItem(j, "lon");
         nvs_save(ssid->valuestring, pass->valuestring, owner->valuestring, token->valuestring,
@@ -143,6 +143,10 @@ bool try_provision(const char *line)
                  cJSON_IsNumber(lat) ? lat->valuedouble : DEFAULT_LAT,
                  cJSON_IsNumber(lon) ? lon->valuedouble : DEFAULT_LON);
         printf("MEOW> provisioned\n");
+    } else if (cJSON_IsString(ssid) && cJSON_IsString(pass) && g_owner[0] && g_token[0]) {
+        ok = nvs_update_wifi(ssid->valuestring, pass->valuestring,
+                             cJSON_IsString(name) ? name->valuestring : NULL);
+        if (ok) printf("MEOW> provisioned\n");
     } else {
         printf("MEOW> error need-ssid-pass-owner-token\n");
     }

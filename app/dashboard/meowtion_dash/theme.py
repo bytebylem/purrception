@@ -34,7 +34,7 @@ _FAVICON = os.path.join(_DIR, os.pardir, "static", "favicon.png")
 NAV_SECTIONS = [
     ("MONITORING", [
         ("Overview", ":material/space_dashboard:"),
-        ("Release-Readiness", ":material/verified_user:"),
+        ("Behavioral Diversity", ":material/verified_user:"),
         ("Activity Analytics", ":material/bar_chart:"),
         ("Activity History", ":material/history:"),
     ]),
@@ -946,7 +946,7 @@ _PAW_SVG = (
 def configure_page():
     """Set the page title, icon, wide layout, and expanded sidebar. Must be FIRST Streamlit call."""
     st.set_page_config(
-        page_title="Purrception · Leopard Cat Release-Readiness",
+        page_title="Purrception · Behavioral Diversity & Feline Bio-Logging",
         page_icon=_FAVICON if os.path.exists(_FAVICON) else None,
         layout="wide",
         initial_sidebar_state="expanded",
@@ -987,7 +987,7 @@ def render_sidebar_nav(active_cat=None, alert_count=0):
                 f'<div class="pr-sb-mark">{_PAW_SVG}</div>'
                 '<div>'
                 '<div class="pr-sb-name">PURRCEPTION</div>'
-                '<div class="pr-sb-sub">Leopard Cat Release-Readiness</div>'
+                '<div class="pr-sb-sub">Dual-MCU Feline Bio-Logging</div>'
                 '</div>'
                 '</div>',
                 unsafe_allow_html=True,
